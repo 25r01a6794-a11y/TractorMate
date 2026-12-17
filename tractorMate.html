@@ -1,0 +1,244 @@
+
+<!DOCTYPE html>
+<html lang="te">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TractorMate</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial;background:#f1f5f1;margin:0;color:#183323}
+header{background:#176b3a;color:white;text-align:center;padding:16px}
+main{max-width:650px;margin:15px auto;padding:12px}
+.card{background:white;padding:18px;border-radius:15px;margin-bottom:15px}
+button{padding:14px;border:0;border-radius:10px;font-size:16px;margin:5px;cursor:pointer}
+.primary{background:#176b3a;color:white}
+.secondary{background:#e2f0e5;color:#174d2d}
+.danger{background:#ffe1e1}
+input,textarea,select{width:100%;padding:13px;margin:7px 0 13px;border:1px solid #bbb;border-radius:9px;font-size:16px}
+label{font-weight:bold}.hidden{display:none}
+.work{border:1px solid #ddd;padding:12px;border-radius:10px;margin:10px 0}
+.voice{background:#fff0d8}
+</style>
+</head>
+<body>
+<header><h1>🚜 TractorMate</h1><p>మీ పని లెక్కలు సులభంగా</p></header>
+<main>
+<div id="msg"></div>
+
+<section id="auth" class="card">
+<h2>TractorMate కు స్వాగతం</h2>
+<label>మీరు ఎవరు?</label>
+<select id="role" onchange="roleChanged()">
+<option value="driver">డ్రైవర్</option>
+<option value="owner">యజమాని</option>
+</select>
+<button class="primary" onclick="setMode('login')">లాగిన్</button>
+<button class="secondary" onclick="setMode('register')">కొత్త ఖాతా</button>
+<h3 id="authTitle">లాగిన్</h3>
+
+<div id="regFields" class="hidden">
+<label>మీ పేరు</label><input id="name" placeholder="పేరు">
+<div id="ownerField">
+<label>యజమాని మొబైల్ నంబర్</label>
+<input id="owner_mobile" maxlength="10" placeholder="యజమాని 10 అంకెల నంబర్">
+</div>
+</div>
+
+<label>మొబైల్ నంబర్</label>
+<input id="mobile" maxlength="10" inputmode="numeric" placeholder="10 అంకెల నంబర్">
+<label>పాస్‌వర్డ్</label>
+<input id="password" type="password" placeholder="కనీసం 6 అక్షరాలు">
+<button class="primary" id="authBtn" onclick="submitAuth()">లాగిన్</button>
+</section>
+
+<section id="dashboard" class="card hidden">
+<h2 id="heading"></h2>
+<p id="welcome"></p>
+<button class="primary" onclick="show('add')">➕ కొత్త పని</button>
+<button class="secondary" onclick="show('history')">📒 పని చరిత్ర</button>
+<button class="secondary" onclick="show('customers')">👥 కస్టమర్లు</button>
+<button class="secondary" onclick="show('money')">💰 డబ్బు వివరాలు</button>
+<div id="driversArea" class="hidden">
+<button class="secondary" onclick="loadDrivers()">🚜 నా డ్రైవర్లు</button>
+<div id="driverList"></div>
+</div>
+<button class="danger" onclick="logout()">లాగ్ అవుట్</button>
+</section>
+
+<section id="add" class="card hidden">
+<h2>కొత్త పని నమోదు</h2>
+<label>కస్టమర్ పేరు *</label><input id="customer">
+<button class="voice" onclick="speak('customer')">🎙️ మాట్లాడండి</button>
+<label>పని రకం *</label><input id="type" placeholder="దున్నడం / రోటావేటర్">
+<button class="voice" onclick="speak('type')">🎙️ మాట్లాడండి</button>
+<label>తేదీ *</label><input id="date" type="date">
+<label>గంటలు (ఐచ్చికం)</label><input id="hours" type="number" step="0.25">
+<label>డబ్బు (ఐచ్చికం)</label><input id="amount" type="number" step="0.01">
+<label>గమనికలు</label><textarea id="notes"></textarea>
+<button class="primary" onclick="saveWork()">💾 సేవ్ చేయి</button>
+<button class="secondary" onclick="show('history')">వెనక్కి</button>
+</section>
+
+<section id="history" class="card hidden">
+<h2>📒 పని చరిత్ర</h2><div id="records"></div>
+</section>
+<section id="customers" class="card hidden">
+<h2>👥 కస్టమర్లు</h2><div id="customerList"></div>
+</section>
+<section id="money" class="card hidden">
+<h2>💰 డబ్బు వివరాలు</h2><div id="moneyInfo"></div>
+</section>
+</main>
+
+<script>
+let mode="login",user=null,works=[],editingId=null;
+const $=id=>document.getElementById(id);
+
+function message(t){$("msg").textContent=t;window.scrollTo(0,0)}
+function setMode(m){
+ mode=m;
+ $("authTitle").textContent=m==="login"?"లాగిన్":"కొత్త ఖాతా నమోదు";
+ $("authBtn").textContent=m==="login"?"లాగిన్":"రిజిస్టర్";
+ $("regFields").classList.toggle("hidden",m!=="register");
+ roleChanged();
+}
+function roleChanged(){
+ $("ownerField").classList.toggle("hidden",mode!=="register"||$("role").value!=="driver");
+}
+async function api(url,options={}){
+ const response=await fetch(url,{
+  ...options,
+  credentials:"same-origin",
+  headers:{"Content-Type":"application/json"}
+ });
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||"సమస్య వచ్చింది");
+ return data;
+}
+async function submitAuth(){
+ try{
+  const role=$("role").value;
+  const mobile=$("mobile").value.trim();
+  const password=$("password").value;
+  if(mode==="register"){
+   await api("/api/register",{method:"POST",body:JSON.stringify({
+    name:$("name").value.trim(),mobile,password,role,
+    owner_mobile:$("owner_mobile").value.trim()
+   })});
+   alert("ఖాతా సృష్టించబడింది. ఇప్పుడు లాగిన్ అవ్వండి.");
+   setMode("login");return;
+  }
+  const result=await api("/api/login",{method:"POST",
+   body:JSON.stringify({mobile,password})});
+  user=result.user;
+  await enterApp();
+ }catch(e){message(e.message)}
+}
+async function enterApp(){
+ $("auth").classList.add("hidden");
+ $("dashboard").classList.remove("hidden");
+ $("heading").textContent=user.role==="owner"?"యజమాని డాష్‌బోర్డ్":"డ్రైవర్ డాష్‌బోర్డ్";
+ $("welcome").textContent="స్వాగతం "+user.name;
+ $("driversArea").classList.toggle("hidden",user.role!=="owner");
+ await loadWorks();
+ show("history");
+}
+async function checkLogin(){
+ try{user=await api("/api/me");await enterApp()}catch(e){}
+}
+async function logout(){
+ try{await api("/api/logout",{method:"POST"})}catch(e){}
+ user=null;works=[];
+ $("dashboard").classList.add("hidden");
+ $("auth").classList.remove("hidden");
+ setMode("login");
+}
+function show(id){
+ ["add","history","customers","money"].forEach(x=>$(x).classList.add("hidden"));
+ $(id).classList.remove("hidden");
+ if(id==="history")showHistory();
+ if(id==="customers")showCustomers();
+ if(id==="money")showMoney();
+ if(id==="add"&&!$("date").value)$("date").value=new Date().toISOString().slice(0,10);
+}
+function speak(id){
+ const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Speech){alert("Chrome ఉపయోగించండి లేదా టైప్ చేయండి");return}
+ const rec=new Speech();rec.lang="te-IN";
+ rec.onresult=e=>$(id).value=e.results[0][0].transcript;
+ rec.start();
+}
+async function loadWorks(){works=await api("/api/works")}
+async function saveWork(){
+ const customer=$("customer").value.trim();
+ const type=$("type").value.trim();
+ const date=$("date").value;
+ if(!customer||!type||!date){alert("కస్టమర్, పని రకం, తేదీ అవసరం");return}
+ const data={
+  customer,work_type:type,work_date:date,
+  hours:$("hours").value,amount:$("amount").value,
+  notes:$("notes").value
+ };
+ try{
+  if(editingId){
+   await api("/api/works/"+editingId,{method:"PUT",body:JSON.stringify(data)});
+   editingId=null;
+  }else{
+   await api("/api/works",{method:"POST",body:JSON.stringify(data)});
+  }
+  ["customer","type","hours","amount","notes"].forEach(x=>$(x).value="");
+  await loadWorks();alert("పని సేవ్ అయింది");show("history");
+ }catch(e){message(e.message)}
+}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function showHistory(){
+ if(!works.length){$("records").innerHTML="<p>పనులు లేవు</p>";return}
+ $("records").innerHTML=works.map(w=>`
+ <div class="work">
+ <h3>${esc(w.customer)}</h3>
+ <p>పని: ${esc(w.work_type)}</p>
+ <p>తేదీ: ${esc(w.work_date)}</p>
+ <p>డ్రైవర్: ${esc(w.driver_name||user.name)}</p>
+ <p>గంటలు: ${w.hours===null?"నమోదు లేదు":w.hours}</p>
+ <p>డబ్బు: ${w.amount===null?"నమోదు లేదు":"₹"+w.amount}</p>
+ <p>${esc(w.notes)}</p>
+ <button class="secondary" onclick="editWork(${w.id})">మార్చు</button>
+ <button class="danger" onclick="deleteWork(${w.id})">తొలగించు</button>
+ </div>`).join("");
+}
+async function deleteWork(id){
+ if(!confirm("తొలగించాలా?"))return;
+ try{await api("/api/works/"+id,{method:"DELETE"});await loadWorks();showHistory()}
+ catch(e){message(e.message)}
+}
+function editWork(id){
+ const w=works.find(x=>x.id===id);if(!w)return;
+ editingId=id;
+ $("customer").value=w.customer;$("type").value=w.work_type;
+ $("date").value=w.work_date;$("hours").value=w.hours??"";
+ $("amount").value=w.amount??"";$("notes").value=w.notes||"";
+ show("add");
+}
+function showCustomers(){
+ const names=[...new Set(works.map(w=>w.customer))];
+ $("customerList").innerHTML=names.length?names.map(n=>"<p>"+esc(n)+"</p>").join(""):"కస్టమర్లు లేరు";
+}
+function showMoney(){
+ const paid=works.filter(w=>w.amount!==null);
+ const total=paid.reduce((s,w)=>s+Number(w.amount),0);
+ $("moneyInfo").innerHTML=`<p>మొత్తం పనులు: ${works.length}</p>
+ <p>డబ్బు నమోదు చేసిన పనులు: ${paid.length}</p>
+ <h3>నమోదు చేసిన మొత్తం: ₹${total.toFixed(2)}</h3>`;
+}
+async function loadDrivers(){
+ try{
+  const drivers=await api("/api/drivers");
+  $("driverList").innerHTML=drivers.length?drivers.map(d=>`<p>${esc(d.name)} — ${esc(d.mobile)}</p>`).join(""):"ఇంకా డ్రైవర్లు లేరు";
+ }catch(e){message(e.message)}
+}
+checkLogin();
+</script>
+</body>
+</html>
+
